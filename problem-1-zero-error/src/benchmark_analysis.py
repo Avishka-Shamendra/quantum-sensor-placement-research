@@ -148,7 +148,7 @@ def plot_allocation_match(table):
         ks = [int(row["K"]) for row in selected]
         for key, label, color, marker, linestyle in (
             ("allocation_match_percent", "Same allocation", "#0072B2", "o", "-"),
-            ("budget_match_percent", "Same total budget", "#D55E00", "s", "--"),
+            ("budget_match_percent", "Same total sensor count", "#D55E00", "s", "--"),
         ):
             axis.plot(ks, [float(row[key]) for row in selected], label=label,
                       color=color, marker=marker, linestyle=linestyle, linewidth=1.8)
@@ -159,7 +159,7 @@ def plot_allocation_match(table):
         axis.set_yticks(range(0, 101, 20))
         axis.grid(alpha=0.22)
         axis.legend(frameon=False, fontsize=10)
-    axes[0].set_ylabel("Greedy–DP match rate (%)")
+    axes[0].set_ylabel("Same total sensor count (%)")
     figure.tight_layout()
     return figure
 

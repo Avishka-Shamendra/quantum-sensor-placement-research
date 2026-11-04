@@ -257,7 +257,7 @@ def plot_budget_comparison(summary):
         axis.set_xticks(ks)
         axis.grid(alpha=0.22)
         axis.legend(frameon=False, fontsize=10)
-    axes[0].set_ylabel("Mean sensor budget")
+    axes[0].set_ylabel("Mean sensor count")
     # Include both dimensions before fixing the shared y-axis limits.
     maximum = max(float(row[key]) for row in summary
                   for key in ("mean_N_min_opt", "mean_N_min_global", "mean_N_greedy") if key in row)
