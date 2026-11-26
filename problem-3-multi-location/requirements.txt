@@ -1,0 +1,8 @@
+numpy>=1.24
+scipy>=1.11
+cvxpy>=1.4
+scs>=3.2
+matplotlib>=3.7
+nbformat>=5.9
+nbclient>=0.9
+ipykernel>=6.25
