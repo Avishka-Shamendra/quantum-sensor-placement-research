@@ -3,7 +3,7 @@ import csv
 import json
 from math import comb
 from pathlib import Path
-from .dataset import budgets, select_cases
+from .dataset import budgets, select_cases, COMPACT_K_VALUES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,6 +18,7 @@ def experiment_cases(mode, dataset_root=None):
         manifest = json.loads((directory / 'manifest.json').read_text())
         if manifest['design']['study'] != 'compact':
             raise ValueError('SDP experiments use compact datasets only')
+        manifest = dict(manifest, cases=[c for c in manifest['cases'] if c['K'] in COMPACT_K_VALUES])
         for case in select_cases(manifest, 'compact', mode):
             _, schedule = budgets(case['N_LB_joint'])
             selected.append((dimension, directory, case, schedule))

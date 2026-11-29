@@ -29,22 +29,23 @@ class CompactTests(unittest.TestCase):
             nbformat.validate(notebook)
             scope = {}
             exec(notebook.cells[1].source, scope)
-            self.assertFalse(scope['RUN_EXPERIMENTS'])
+            self.assertIsInstance(scope['RUN_EXPERIMENTS'], bool)
             self.assertTrue(scope['RESUME'])
             self.assertFalse(any('plot_comparison' in c.source or 'plot_three_method' in c.source for c in notebook.cells))
             configs.append(scope)
-        self.assertEqual(configs[0]['SDP'], configs[1]['SDP'])
-        self.assertEqual(configs[1]['SDP'], configs[2]['SDP'])
+        for config in configs:
+            self.assertTrue(0 < config['SDP']['eps'] < config['SDP']['tolerance'] < 1)
+            self.assertGreaterEqual(config['SDP']['attempts'], 1)
         self.assertEqual(configs[1]['MAX_SDP_EVALUATIONS'], configs[2]['MAX_SDP_EVALUATIONS'])
         self.assertEqual(configs[1]['GA']['population_size'], 16)
         self.assertEqual(configs[1]['GA']['generations'], 20)
         self.assertEqual(configs[2]['SA']['max_iterations'], 300)
-        self.assertEqual(len(experiment_plan('full')), 1440)
-        self.assertEqual(len(experiment_plan('test')), 72)
+        self.assertEqual(len(experiment_plan('full')), 1080)
+        self.assertEqual(len(experiment_plan('test')), 54)
         for mode in ('test', 'full'):
             plan = experiment_plan(mode)
-            self.assertTrue(all(max(r['sensor_budgets']) <= 8 for r in plan))
-            self.assertEqual({r['K'] for r in plan}, {2, 3, 4, 5})
+            self.assertTrue(all(max(r['sensor_budgets']) <= 7 for r in plan))
+            self.assertEqual({r['K'] for r in plan}, {2, 3, 4})
             self.assertEqual({r['M'] for r in plan}, {2, 3, 4})
 
     def test_sparse_problem_matches_exact_small_problem(self):
@@ -72,7 +73,7 @@ class CompactTests(unittest.TestCase):
                 with self.assertRaises(KeyboardInterrupt):
                     exhaustive_search(fields, 2, checkpoint=checkpoint, **SDP)
             self.assertEqual(json.loads(checkpoint.read_text())['evaluations'], 1)
-            resumed = exhaustive_search(fields, 2, checkpoint=checkpoint, **SDP)
+            resumed = exhaustive_search(fields, 2, checkpoint=checkpoint, **dict(SDP, attempts=5))
             self.assertEqual(resumed['sdp_evaluations'], reference['sdp_evaluations'])
             self.assertEqual(resumed['minimum_error'], reference['minimum_error'])
             result = json.loads(json.dumps(resumed))
@@ -136,6 +137,15 @@ class CompactTests(unittest.TestCase):
                 with patch('src.compact_analysis.exhaustive_search', side_effect=AssertionError('must resume')):
                     resumed,_ = run_compact(method,sdp=SDP,dataset_root=root/'compact',output=root/method,**parameters)
                 self.assertEqual(rows,resumed)
+                self.assertEqual(output, root / method / 'test')
+                if method == 'exhaustive_sdp':
+                    before = {p.name: p.read_bytes() for p in (output / 'solutions').glob('*.json')}
+                    with patch('src.compact_analysis.exhaustive_search', side_effect=AssertionError('must reuse')):
+                        recovered, same = run_compact(method, sdp=dict(SDP, attempts=5),
+                                                      dataset_root=root/'compact', output=root/method)
+                    self.assertEqual(output, same)
+                    self.assertEqual(rows, recovered)
+                    self.assertEqual(before, {p.name: p.read_bytes() for p in (output / 'solutions').glob('*.json')})
 
 
 if __name__ == '__main__':

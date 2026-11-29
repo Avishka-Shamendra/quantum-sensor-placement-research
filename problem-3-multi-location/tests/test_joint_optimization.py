@@ -122,8 +122,9 @@ class JointTests(unittest.TestCase):
                 run_joint_analysis('test', resume=False, **args)
             _, other = run_joint_analysis('full', resume=True, **args)
             self.assertNotEqual(output, other)
-            _, other = run_joint_analysis('test', resume=True, **dict(args, seed=6))
-            self.assertNotEqual(output, other)
+            self.assertEqual(output, root / 'output/test')
+            with self.assertRaisesRegex(ValueError, 'configuration'):
+                run_joint_analysis('test', resume=True, **dict(args, seed=6))
             with (output / '.run.lock').open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 with self.assertRaisesRegex(RuntimeError, 'locked'):

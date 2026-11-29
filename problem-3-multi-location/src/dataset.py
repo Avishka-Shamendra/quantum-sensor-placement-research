@@ -3,7 +3,8 @@ from collections import defaultdict
 from math import ceil
 
 FRACTIONS = (.25, .5, .75, 1.)
-MAX_SENSOR_BUDGET = 8
+COMPACT_K_VALUES = (2, 3, 4)
+MAX_SENSOR_BUDGET = 7
 
 
 def budgets(bound, cap=MAX_SENSOR_BUDGET):

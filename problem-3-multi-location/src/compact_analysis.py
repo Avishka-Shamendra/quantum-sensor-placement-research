@@ -2,13 +2,11 @@
 import fcntl
 import hashlib
 import json
-import re
 from pathlib import Path
 import cvxpy as cp
 import numpy as np
 from .analysis import ROOT, experiment_cases, write_table
 from .input_data import load_field_input
-from .joint_analysis import run_signature
 from .joint_search import atomic_json, genetic_search, validate_ga
 from .sa_search import simulated_annealing, validate_sa
 from .search import exhaustive_search
@@ -21,21 +19,41 @@ def source_modules(method):
     return common + (('search',) if method == 'exhaustive_sdp' else ('sa_search',) if method == 'sa_sdp' else ())
 
 
+def dataset_signature(selected):
+    digest = hashlib.sha256()
+    for dimension, directory, case, schedule in selected:
+        digest.update(json.dumps([dimension, case, schedule], sort_keys=True).encode())
+        digest.update((directory / case['file']).read_bytes())
+    return digest.hexdigest()
+
+
 def run_compact(method, mode='test', *, sdp, resume=True, run_name='default', seed=2026,
-                ga=None, sa=None, max_sdp_evaluations=300, dataset_root=None, output=None):
-    if method not in METHODS or not re.fullmatch(r'[A-Za-z0-9_-]+', run_name):
-        raise ValueError('Invalid method or run name')
+                ga=None, sa=None, max_sdp_evaluations=300, dataset_root=None, output=None, study='compact'):
+    if method not in METHODS:
+        raise ValueError('Invalid method')
     if method == 'ga_sdp':
         validate_ga(ga)
     if method == 'sa_sdp':
         validate_sa(sa)
-    selected = experiment_cases(mode, dataset_root)
+    if study == 'compact':
+        selected = experiment_cases(mode, dataset_root)
+        folder = METHODS[method]
+    elif study == 'extended':
+        from .extended_analysis import experiment_cases as extended_cases, METHODS as extended_methods
+        if method not in extended_methods:
+            raise ValueError('Extended experiments support GA-SDP and SA-SDP only')
+        selected = extended_cases(mode, dataset_root)
+        folder = extended_methods[method]
+    else:
+        raise ValueError('Unknown study')
     settings = dict(method=method, mode=mode, sdp=sdp, seed=seed, ga=ga, sa=sa,
                     max_sdp_evaluations=max_sdp_evaluations if method != 'exhaustive_sdp' else None,
                     cvxpy_version=cp.__version__, numpy_version=np.__version__)
-    signature = run_signature(settings, selected, source_modules(method))
-    root = ROOT / 'results/compact' / METHODS[method] if output is None else Path(output)
-    output = root / mode / run_name / signature
+    if study != 'compact':
+        settings['study'] = study
+    signature = dataset_signature(selected)
+    root = ROOT / 'results' / study / folder if output is None else Path(output)
+    output = root / mode
     output.mkdir(parents=True, exist_ok=True)
     lock = (output / '.run.lock').open('a')
     try:
@@ -47,15 +65,36 @@ def run_compact(method, mode='test', *, sdp, resume=True, run_name='default', se
         info = output / 'run_info.json'
         if info.exists():
             if not resume:
-                raise FileExistsError('Run exists; enable resume or choose a new run_name')
-            if json.loads(info.read_text())['signature'] != signature:
-                raise ValueError('Run configuration differs')
+                raise FileExistsError('Results exist; enable resume or choose a different output directory')
+            previous = json.loads(info.read_text())
+            if previous.get('dataset_signature') != signature:
+                raise ValueError('Dataset differs from saved results; choose a different output directory')
+            if previous['settings'] != settings:
+                compatible = json.loads(json.dumps(previous['settings']))
+                old_attempts = compatible['sdp'].get('attempts', 3)
+                new_attempts = sdp.get('attempts', 3)
+                if method == 'exhaustive_sdp' and new_attempts >= old_attempts:
+                    compatible['sdp']['attempts'] = new_attempts
+                if compatible != settings:
+                    raise ValueError('Run configuration differs; use the saved settings or a different output directory')
+                previous.setdefault('settings_history', []).append(previous['settings'])
+                previous['settings'] = settings
+                atomic_json(info, previous)
         else:
-            atomic_json(info, dict(format='compact-v1', signature=signature, settings=settings,
+            atomic_json(info, dict(format='compact-v2', dataset_signature=signature, settings=settings,
                                   recovery='Ordered tensor-product Dicke basis: psi=sum sqrt(p[w]) D_w; '
                                            'POVM matrices use excitation_set order; extend by I/K on the orthogonal complement.'))
         records = []
+        saved = sum((output / 'solutions' / f'{dimension}d_{Path(case["file"]).stem}_n{entry["N"]}.json').exists()
+                    for dimension, _, case, schedule in selected for entry in schedule)
+        if saved:
+            print(f'Resuming {saved:,} saved instance/budget results; only unfinished work will be solved.', flush=True)
         for index, (dimension, directory, case, schedule) in enumerate(selected, 1):
+            completed = [output / 'solutions' / f'{dimension}d_{Path(case["file"]).stem}_n{entry["N"]}.json'
+                         for entry in schedule]
+            if all(path.exists() for path in completed):
+                records.extend(json.loads(path.read_text()) for path in completed)
+                continue
             print(f"{mode}: {index}/{len(selected)} | {dimension}D | {case['file']}", flush=True)
             fields = load_field_input(directory / case['file'], c=case['phase_scale_c'])
             if fields.shape != (case['K'], case['M']):

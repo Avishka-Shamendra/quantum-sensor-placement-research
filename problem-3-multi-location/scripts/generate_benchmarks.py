@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'scripts')]
 from generate_inputs import fields
 from src.normalization import joint_sensor_lower_bound
-from src.dataset import budgets, MAX_SENSOR_BUDGET
+from src.dataset import budgets, MAX_SENSOR_BUDGET, COMPACT_K_VALUES
 MINIMUM_PHASE_GAP=fields.DEFAULT_MIN_BEST_PAIR_PHASE_GAP
 
 
@@ -178,7 +178,7 @@ def install_datasets(staging,output,studies):
 
 def generate_datasets(args,output):
     output.mkdir(parents=True,exist_ok=True)
-    settings=dict(compact_k_values=[2,3,4,5],compact_m_values=[2,3,4],compact_sensor_cap=MAX_SENSOR_BUDGET,studies=args.studies,compact_replicates=args.compact_replicates,seed=args.seed,max_attempts=args.max_attempts,dry_run=args.dry_run,problem2_inputs=str(args.problem2_inputs.resolve()),minimum_phase_gap=MINIMUM_PHASE_GAP)
+    settings=dict(compact_k_values=list(COMPACT_K_VALUES),compact_m_values=[2,3,4],compact_sensor_cap=MAX_SENSOR_BUDGET,studies=args.studies,compact_replicates=args.compact_replicates,seed=args.seed,max_attempts=args.max_attempts,dry_run=args.dry_run,problem2_inputs=str(args.problem2_inputs.resolve()),minimum_phase_gap=MINIMUM_PHASE_GAP)
     protected=[ROOT/'src/dataset.py']+[ROOT.parent/'problem-1-zero-error/src/field_models.py',ROOT/'src/normalization.py',Path(__file__)]
     provenance=dict(settings=settings,source_sha256={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in protected})
     source_hashes={}

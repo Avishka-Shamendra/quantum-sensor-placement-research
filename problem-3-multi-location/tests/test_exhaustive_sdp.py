@@ -96,23 +96,23 @@ class SDPTests(unittest.TestCase):
         self.assertEqual(recover.call_count, 3)
 
     def test_budget_schedule(self):
-        self.assertEqual([b['N'] for b in budgets(20)[1]], [2, 4, 6, 8])
+        self.assertEqual([b['N'] for b in budgets(20)[1]], [2, 4, 6, 7])
         self.assertEqual([b['N'] for b in budgets(5)[1]], [2, 3, 4, 5])
         self.assertEqual(budgets(1)[1][0]['target_fractions'], [.25, .5, .75, 1.])
 
     def test_dataset_coverage(self):
         full, test = experiment_plan('full'), experiment_plan('test')
-        self.assertEqual(len(full), 1440)
-        self.assertEqual(len(test), 72)
-        self.assertEqual({r['K'] for r in full}, {2, 3, 4, 5})
+        self.assertEqual(len(full), 1080)
+        self.assertEqual(len(test), 54)
+        self.assertEqual({r['K'] for r in full}, {2, 3, 4})
         self.assertEqual({r['M'] for r in full}, {2, 3, 4})
         root = Path(__file__).resolve().parents[1] / 'inputs/compact'
         for dim in (1, 2):
             manifest = json.loads((root / f'{dim}d/manifest.json').read_text())
-            self.assertEqual(sum(r['dimension'] == dim for r in full), len(manifest['cases']))
+            self.assertEqual(sum(r['dimension'] == dim for r in full), sum(c['K'] in (2, 3, 4) for c in manifest['cases']))
         key = lambda row: (row['dimension'], row['field_model'], row['K'], row['M'])
         self.assertEqual(set(map(key, full)), set(map(key, test)))
-        self.assertTrue(all(max(r['sensor_budgets']) <= 8 for r in full))
+        self.assertTrue(all(max(r['sensor_budgets']) <= 7 for r in full))
 
     def test_resume_and_signature(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -131,8 +131,9 @@ class SDPTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(len(list((output / 'solutions').glob('*.json'))), 2)
             self.assertFalse(list((output / 'checkpoints').glob('*.json')))
-            _, changed = run_analysis(**args, eps=1e-8)
-            self.assertNotEqual(output, changed)
+            self.assertEqual(output, root / 'output/test')
+            with self.assertRaisesRegex(ValueError, 'configuration'):
+                run_analysis(**args, eps=1e-8)
             with self.assertRaisesRegex(ValueError, 'compact'):
                 experiment_plan(dataset_root=root / 'extended')
 

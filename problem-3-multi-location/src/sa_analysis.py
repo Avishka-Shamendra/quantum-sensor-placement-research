@@ -12,6 +12,8 @@ def run_sa_analysis(mode, *, resume, seed, sa, sdp, run_name, dataset_root=None,
 
 
 def load_ga_results(root, mode, *, run_name='default', run_directory=None, dataset_root=None):
+    if run_directory is None and (Path(root) / mode / 'run_info.json').exists():
+        run_directory = Path(root) / mode
     if run_directory is None:
         candidates = sorted((Path(root) / mode / run_name).glob('*/run_info.json'))
         if not candidates:
@@ -26,10 +28,12 @@ def load_ga_results(root, mode, *, run_name='default', run_directory=None, datas
     info = json.loads((output / 'run_info.json').read_text())
     if info['settings']['mode'] != mode:
         raise ValueError('GA mode differs')
-    from .compact_analysis import source_modules
+    from .compact_analysis import source_modules, dataset_signature
     modules = source_modules('ga_sdp') if info.get('format') == 'compact-v1' else ('joint_analysis', 'joint_search', 'analysis', 'sdp', 'dataset', 'input_data', 'normalization')
     signature = run_signature(info['settings'], experiment_cases(mode, dataset_root), modules)
-    if signature != info['signature']:
+    if info.get('format') == 'compact-v2':
+        signature = dataset_signature(experiment_cases(mode, dataset_root))
+    if signature != info.get('dataset_signature', info.get('signature')):
         raise ValueError('GA provenance differs from the current datasets or implementation')
     solutions = sorted((output / 'solutions').glob('*.json'))
     if solutions:

@@ -177,8 +177,9 @@ class SATests(unittest.TestCase):
                 run_sa_analysis('test', resume=False, **args)
             _, other = run_sa_analysis('full', resume=True, **args)
             self.assertNotEqual(output, other)
-            _, other = run_sa_analysis('test', resume=True, **dict(args, seed=6))
-            self.assertNotEqual(output, other)
+            self.assertEqual(output, root / 'output/test')
+            with self.assertRaisesRegex(ValueError, 'configuration'):
+                run_sa_analysis('test', resume=True, **dict(args, seed=6))
             with (output / '.run.lock').open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 with self.assertRaisesRegex(RuntimeError, 'locked'):
@@ -187,9 +188,9 @@ class SATests(unittest.TestCase):
                       crossover_rate=.8, mutation_rate=.5, immigrant_rate=.1,
                       patience=0, improvement_tolerance=1e-7)
             ga_args = {k: v for k, v in args.items() if k != 'sa'}
+            ga_args['output'] = root / 'ga-output'
             ga_rows, ga_output = run_joint_analysis('test', resume=True, ga=ga, **ga_args)
-            with self.assertRaisesRegex(ValueError, 'multiple runs'):
-                load_ga_results(root / 'output', 'test', run_name='check', dataset_root=root / 'compact')
+            self.assertEqual(load_ga_results(root / 'ga-output', 'test', dataset_root=root / 'compact'), ga_rows)
             self.assertEqual(load_ga_results(root / 'output', 'test', run_directory=ga_output,
                                               dataset_root=root / 'compact'), ga_rows)
             with self.assertRaisesRegex(ValueError, 'mode'):

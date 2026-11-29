@@ -28,7 +28,14 @@ def exhaustive_search(fields, N, *, checkpoint=None, resume=True, **settings):
             raise FileExistsError('Checkpoint exists; resume or use a new run name')
         state = json.loads(Path(checkpoint).read_text())
         if state['identity'] != identity:
-            raise ValueError('Checkpoint configuration differs')
+            previous = json.loads(json.dumps(state['identity']))
+            old_attempts = previous['settings'].get('attempts', 3)
+            new_attempts = settings.get('attempts', 3)
+            if new_attempts >= old_attempts:
+                previous['settings']['attempts'] = new_attempts
+            if previous != identity:
+                raise ValueError('Checkpoint configuration differs')
+            state.setdefault('settings_history', []).append(state['identity']['settings'])
     state['identity'] = identity
     best, lower = state['best'], state['lower']
     evaluations, solver_calls = state['evaluations'], state['solver_calls']

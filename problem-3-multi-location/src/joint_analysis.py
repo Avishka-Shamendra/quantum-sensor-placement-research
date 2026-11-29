@@ -28,12 +28,14 @@ def load_baseline(output, mode, dataset_root=None):
     info = json.loads((output / 'run_info.json').read_text())
     if info['settings']['mode'] != mode:
         raise ValueError('Baseline mode differs')
-    from .compact_analysis import source_modules
+    from .compact_analysis import source_modules, dataset_signature
     modules = source_modules('exhaustive_sdp') if info.get('format') == 'compact-v1' else ('analysis', 'dataset', 'input_data', 'sdp', 'search')
     signature = run_signature(info['settings'], experiment_cases(mode, dataset_root), modules)
-    if signature != info['signature']:
+    if info.get('format') == 'compact-v2':
+        signature = dataset_signature(experiment_cases(mode, dataset_root))
+    if signature != info.get('dataset_signature', info.get('signature')):
         raise ValueError('Baseline provenance differs from the current datasets or exhaustive implementation')
-    checkpoints = sorted((output / ('solutions' if info.get('format') == 'compact-v1' else 'checkpoints')).glob('*.json'))
+    checkpoints = sorted((output / ('solutions' if info.get('format') in ('compact-v1', 'compact-v2') else 'checkpoints')).glob('*.json'))
     if checkpoints:
         return [json.loads(path.read_text()) for path in checkpoints]
     records = output / 'records.jsonl'
