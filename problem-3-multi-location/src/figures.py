@@ -59,8 +59,12 @@ def plot_convergence(records, output, *, method, color, dpi=200):
         selected = [r for r in records if r['dimension'] == dimension]
         if selected:
             last = max(r['convergence_history'][-1][step] for r in selected)
-            means = [np.mean([r['convergence_history'][min(i, len(r['convergence_history']) - 1)]['minimum_error']
-                              for r in selected]) for i in range(last + 1)]
+            means = []
+            for i in range(last + 1):
+                errors = [r['convergence_history'][min(i, len(r['convergence_history']) - 1)]['minimum_error']
+                          for r in selected]
+                valid = [error for error in errors if error is not None]
+                means.append(np.mean(valid) if valid else np.nan)
             axis.plot(range(last + 1), means, color=color, label='GA-SDP' if step == 'generation' else 'SA-SDP')
         axis.set_title('(a) One-dimensional dataset' if dimension == 1 else '(b) Two-dimensional dataset')
         axis.set_xlabel(step.capitalize())

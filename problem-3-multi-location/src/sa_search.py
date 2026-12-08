@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 from time import perf_counter
 import numpy as np
-from .joint_search import atomic_json, random_set, set_key, solve_excitation_set, validate_set
+from .gram_sdp import FORMULATION
+from .joint_search import (atomic_json, random_set, set_key, validate_set, evaluate_candidate,
+                           evaluation_summary, compact_checkpoint)
 
 
 def validate_sa(settings):
@@ -65,15 +67,15 @@ def metropolis_accept(delta, temperature, rng):
 
 def simulated_annealing(fields, N, *, c, seed, sa, sdp, checkpoint=None, resume=True, max_sdp_evaluations=None):
     validate_sa(sa)
-    if max_sdp_evaluations is not None and (type(max_sdp_evaluations) is not int or max_sdp_evaluations < sdp.get('attempts', 3)):
-        raise ValueError('SDP budget must reserve at least one complete retry sequence')
+    if max_sdp_evaluations is not None and (type(max_sdp_evaluations) is not int or max_sdp_evaluations < 1):
+        raise ValueError('SDP budget must be a positive integer')
     fields = np.asarray(fields, dtype=float)
     if fields.ndim != 2 or min(fields.shape) < 1 or not np.isfinite(fields).all():
         raise ValueError('Invalid fields')
     if type(N) is not int or N < 0 or not np.isfinite(c) or c <= 0:
         raise ValueError('Invalid budget or sensing scale')
     K, M = fields.shape
-    signature = hashlib.sha256(json.dumps(dict(fields=fields.tolist(), N=N, c=c, seed=seed,
+    signature = hashlib.sha256(json.dumps(dict(formulation=FORMULATION, fields=fields.tolist(), N=N, c=c, seed=seed,
                                               sa=sa, sdp=sdp, max_sdp_evaluations=max_sdp_evaluations), sort_keys=True).encode()).hexdigest()
     rng = np.random.default_rng(seed)
     if checkpoint is not None and Path(checkpoint).exists():
@@ -91,6 +93,7 @@ def simulated_annealing(fields, N, *, c, seed, sa, sdp, checkpoint=None, resume=
                      candidate_evaluations=0, sdp_evaluations=0, cache_hits=0,
                      accepted_moves=0, accepted_uphill=0, self_proposals=0,
                      runtime_seconds=0., complete=False, stop_reason=None)
+    compact_checkpoint(state)
     started = perf_counter()
 
     def save():
@@ -103,26 +106,24 @@ def simulated_annealing(fields, N, *, c, seed, sa, sdp, checkpoint=None, resume=
         started = perf_counter()
 
     def evaluate(key):
-        if key not in state['cache']:
-            result = solve_excitation_set(fields, json.loads(key), N, c=c, **sdp)
-            state['cache'][key] = result
-            state['candidate_evaluations'] += 1
-            state['sdp_evaluations'] += result['solver_calls']
-            save()
-        return state['cache'][key]['minimum_error']
+        result = evaluate_candidate(state, key, fields, N, c, sdp, max_sdp_evaluations)
+        return result.get('minimum_error')
+
+    def best_error():
+        return state['cache'][state['best_key']]['minimum_error'] if state['best_key'] is not None else None
 
     def log(temperature, accepted, delta, changed):
         state['history'].append(dict(iteration=state['iteration'], temperature_level=state['level'],
-                                     temperature=temperature, current_error=state['cache'][state['current_key']]['minimum_error'],
-                                     minimum_error=state['cache'][state['best_key']]['minimum_error'],
+                                     temperature=temperature, current_error=state['cache'][state['current_key']].get('minimum_error'),
+                                     minimum_error=best_error(),
                                      accepted=accepted, changed=changed, delta=delta,
                                      candidate_evaluations=state['candidate_evaluations'],
                                      sdp_evaluations=state['sdp_evaluations'], cache_hits=state['cache_hits'],
                                      runtime_seconds=state['runtime_seconds'] + perf_counter() - started))
 
     def stop():
-        best = state['cache'][state['best_key']]['minimum_error']
-        if sa['target_error'] is not None and best <= sa['target_error']:
+        best = best_error()
+        if best is not None and sa['target_error'] is not None and best <= sa['target_error']:
             return 'target_error'
         if state['iteration'] >= sa['max_iterations']:
             return 'max_iterations'
@@ -135,47 +136,47 @@ def simulated_annealing(fields, N, *, c, seed, sa, sdp, checkpoint=None, resume=
         return None
 
     if not state['complete']:
-        save()
-        if state['best_key'] is None:
+        if not state['history']:
             initial_error = evaluate(state['current_key'])
-            state['best_key'] = state['current_key']
+            if initial_error is not None:
+                state['best_key'] = state['current_key']
             state['anchor_error'] = initial_error
             log(state['temperature'], False, 0., False)
             state['stop_reason'] = stop()
             state['complete'] = state['stop_reason'] is not None
-            save()
+            if state['complete']:
+                save()
     while not state['complete']:
         temperature = state['temperature']
         if state['pending'] is None:
-            proposal = neighbor(json.loads(state['current_key']), N, K, rng, sa)
+            proposal = (neighbor(json.loads(state['current_key']), N, K, rng, sa)
+                        if state['best_key'] is not None else random_set(N, M, K * (K - 1) + 1, rng))
             key = set_key(proposal)
             state['pending'] = dict(key=key, cached=key in state['cache'])
-            save()
         key = state['pending']['key']
         if (key not in state['cache'] and max_sdp_evaluations is not None
-                and state['sdp_evaluations'] + sdp.get('attempts', 3) > max_sdp_evaluations):
+                and state['sdp_evaluations'] >= max_sdp_evaluations):
             state['pending'] = None
             state['complete'], state['stop_reason'] = True, 'sdp_budget'
             save()
             break
         error = evaluate(key)
-        delta = error - state['cache'][state['current_key']]['minimum_error']
+        current_error = state['cache'][state['current_key']].get('minimum_error')
+        delta = error - current_error if error is not None and current_error is not None else None
         changed = key != state['current_key']
-        accepted = metropolis_accept(delta, temperature, rng)
+        accepted = error is not None and (current_error is None or metropolis_accept(delta, temperature, rng))
         state['cache_hits'] += int(state['pending']['cached'])
         state['self_proposals'] += int(not changed)
         if accepted:
             state['current_key'] = key
             state['accepted_moves'] += int(changed)
-            state['accepted_uphill'] += int(delta > 0)
-        if error < state['cache'][state['best_key']]['minimum_error']:
-            state['best_key'] = key
+            state['accepted_uphill'] += int(delta is not None and delta > 0)
         state['iteration'] += 1
         state['level_iteration'] += 1
         log(temperature, accepted, delta, changed)
         if state['level_iteration'] == sa['iterations_per_temperature']:
-            best = state['cache'][state['best_key']]['minimum_error']
-            if state['anchor_error'] - best > sa['improvement_tolerance']:
+            best = best_error()
+            if best is not None and (state['anchor_error'] is None or state['anchor_error'] - best > sa['improvement_tolerance']):
                 state['anchor_error'], state['stall'] = best, 0
             else:
                 state['stall'] += 1
@@ -185,11 +186,13 @@ def simulated_annealing(fields, N, *, c, seed, sa, sdp, checkpoint=None, resume=
         state['pending'] = None
         state['stop_reason'] = stop()
         state['complete'] = state['stop_reason'] is not None
-        save()
-    best = state['cache'][state['best_key']]
-    return dict(best, seed=seed, status='heuristic', runtime_seconds=state['runtime_seconds'],
+        if state['iteration'] % 10 == 0 or state['complete']:
+            save()
+    best = state['best_solution'] if state['best_key'] is not None else dict(formulation=FORMULATION)
+    return dict(best, seed=seed, status='heuristic' if state['best_key'] is not None else 'failed',
+                runtime_seconds=state['runtime_seconds'],
                 sdp_evaluations=state['sdp_evaluations'], candidate_evaluations=state['candidate_evaluations'],
-                solver_retries=state['sdp_evaluations'] - state['candidate_evaluations'],
+                **evaluation_summary(state),
                 iterations=state['iteration'], temperature_levels=state['level'],
                 final_temperature=state['temperature'], stop_reason=state['stop_reason'],
                 cache_hits=state['cache_hits'], accepted_moves=state['accepted_moves'],

@@ -4,6 +4,7 @@ import sys, csv, json, hashlib, argparse, tempfile, shutil
 from functools import lru_cache
 from random import Random
 from collections import Counter
+from zlib import crc32
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
@@ -89,11 +90,21 @@ def copy_cell(task):
     source=Path(source_root)/f'benchmark_{dimension}d'
     directory=Path(output)/study/f'{dimension}d';directory.mkdir(parents=True,exist_ok=True)
     selected=[c for c in source_manifest(str(source))['cases'] if (c['field_model'],c['K'],c['M'])==(model,K,M)]
-    selected=sorted(selected,key=lambda c:c['replicate'])[:quota]
-    if len(selected)!=quota:raise ValueError('Problem 2 source has insufficient instances')
+    originals={c['replicate']:c for c in selected}
+    manifest=source_manifest(str(source))
+    base_seed=((manifest['seed']+crc32(source.name.encode()))<<32)+crc32(f'{model}:{dimension}:{K}:{M}'.encode())
     accepted=[];attempts=[]
-    for original in selected:
-        source_path=source/original['file'];values=source_values(original)
+    for replicate in range(1,quota+1):
+        original=originals.get(replicate)
+        copied=original is not None
+        if not copied:
+            rows,original=fields.generate_case(model,dimension,K,M,
+                seed=base_seed+(replicate-1)*1_000_003,c=1.,max_attempts=limit,
+                min_best_pair_phase_gap=MINIMUM_PHASE_GAP)
+            original.update(file=f'{model}_k{K}_m{M}_{replicate:02d}.csv',replicate=replicate)
+            write_input(directory/original['file'],rows)
+        source_path=(source if copied else directory)/original['file']
+        values=source_values(original)
         with source_path.open() as stream:
             actual=np.array([[float(r[k]) for k in ('i','j','m','r_ijm')] for r in csv.DictReader(stream)])
         np.testing.assert_array_equal(actual,np.asarray(fields.phase_gap_rows(values,original['phase_scale_c'])))
@@ -101,16 +112,36 @@ def copy_cell(task):
         if not np.isfinite(minimum_gap) or minimum_gap<MINIMUM_PHASE_GAP:
             raise ValueError(f'{source_path}: every pair must have max_m |r_ijm| >= {MINIMUM_PHASE_GAP}; regenerate the Problem 2 extended datasets')
         bound=joint_sensor_lower_bound(source_path);maximum,entries=budgets(bound,50)
-        shutil.copyfile(source_path,directory/original['file'])
+        if copied:shutil.copyfile(source_path,directory/original['file'])
         meta={k:v for k,v in original.items() if k not in ('minimum_sensors_for_zero_error','sensor_budgets','min_best_pair_phase_gap','maximum_best_pair_sensor_threshold')}
         meta.update(instance_id=f'extended_{dimension}d_{original["file"]}',dataset=study,field_values=values,
             min_best_pair_phase_gap=minimum_gap,
-            source_dataset=source.name,source_file=original['file'],source_sha256=hashlib.sha256(source_path.read_bytes()).hexdigest(),
+            seed_namespace=source.name,
             N_LB_joint=bound,N_max=maximum,sensor_budgets=[e['N'] for e in entries],budget_schedule=entries)
+        if copied:
+            meta.update(source_dataset=source.name,source_file=original['file'],
+                        source_sha256=hashlib.sha256(source_path.read_bytes()).hexdigest())
         accepted.append(meta);attempts.append(dict(attempt=original['replicate'],generation_seed=original['generation_seed'],reason='accepted',file=original['file']))
     result=dict(study=study,dimension=dimension,field_family=model,K=K,M=M,quota=quota,candidates_attempted=len(attempts),
         validity_rejections=0,accepted=len(accepted),shortfall=0,attempts=attempts,cases=accepted)
     return result
+
+
+def descriptive_filenames(directory,cases,cells,study,dimension):
+    names={case['file']:f'{case["field_model"]}_k{case["K"]}_m{case["M"]}_{case["replicate"]:02d}.csv'
+           for case in cases}
+    with tempfile.TemporaryDirectory(prefix='.rename-',dir=directory) as temporary:
+        staging=Path(temporary)
+        for old,new in names.items():
+            (directory/old).rename(staging/new)
+        for new in names.values():
+            (staging/new).rename(directory/new)
+    for case in cases:
+        case['file']=names[case['file']]
+        case['instance_id']=f'{study}_{dimension}d_{case["file"]}'
+    for cell_result in cells:
+        for attempt in cell_result['attempts']:
+            if 'file' in attempt:attempt['file']=names[attempt['file']]
 
 
 def finalize(output,settings,results):
@@ -122,9 +153,10 @@ def finalize(output,settings,results):
             cells=sorted((r for r in results if r['study']==study and r['dimension']==dim),
                          key=lambda r:(r['field_family'],r['K'],r['M']))
             cases=[c for a in cells for c in a['cases']]
+            if study=='extended':descriptive_filenames(directory,cases,cells,study,dim)
             manifest=dict(schema_version=4,dataset_version=output.name,
                 design=dict(study=study,dimension=dim,phase_scale_c=1.,test_replicates_per_cell=1,**settings),
-                sampling='Problem 2 identical CSV instances' if study=='extended' else 'independent random draws conditioned on max_m |r_ijm| >= 0.01 for every pair',
+                sampling='Original Problem 2 seed scheme; existing draws retained and missing replicates generated' if study=='extended' else 'independent random draws conditioned on max_m |r_ijm| >= 0.01 for every pair',
                 models={m:dict(formula=fields.FIELD_FORMULAS[m][dim],parameter_ranges=fields.FIELD_PARAMETER_RANGES[m][dim]) for m in fields.FIELD_MODELS},
                 input_format=dict(columns=['i','j','m','r_ijm'],indexing='zero-based',
                     heuristic_phase_input='absolute values of signed CSV r_ijm'),cases=cases)
@@ -145,9 +177,16 @@ def main():
     parser.add_argument('--problem2-inputs',type=Path,default=ROOT.parent/'problem-2-min-error-seq/inputs')
     parser.add_argument('--studies',nargs='+',choices=['compact','extended'],default=['compact','extended'])
     parser.add_argument('--compact-replicates',type=int,default=20)
+    parser.add_argument('--extended-k-values',nargs='+',type=int,default=[2,4,6,8])
+    parser.add_argument('--extended-m-values',nargs='+',type=int,default=[2,4,6,8])
+    parser.add_argument('--extended-replicates',type=int,default=25)
     parser.add_argument('--overwrite',action='store_true',help='Replace selected studies after successful generation')
     args=parser.parse_args();output=args.output.resolve()
     if args.compact_replicates < 1:parser.error('--compact-replicates must be positive')
+    if args.extended_replicates < 1:parser.error('--extended-replicates must be positive')
+    for name in ('extended_k_values','extended_m_values'):
+        values=getattr(args,name)
+        if min(values)<2 or len(set(values))!=len(values):parser.error(f'{name} must contain distinct integers >= 2')
     if output.exists() and any(output.iterdir()) and not args.overwrite:
         parser.error('Output directory must be empty, or use --overwrite')
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -179,6 +218,10 @@ def install_datasets(staging,output,studies):
 def generate_datasets(args,output):
     output.mkdir(parents=True,exist_ok=True)
     settings=dict(compact_k_values=list(COMPACT_K_VALUES),compact_m_values=[2,3,4],compact_sensor_cap=MAX_SENSOR_BUDGET,studies=args.studies,compact_replicates=args.compact_replicates,seed=args.seed,max_attempts=args.max_attempts,dry_run=args.dry_run,problem2_inputs=str(args.problem2_inputs.resolve()),minimum_phase_gap=MINIMUM_PHASE_GAP)
+    settings.update(extended_k_values=sorted(args.extended_k_values),
+                    extended_m_values=sorted(args.extended_m_values),extended_replicates=args.extended_replicates,
+                    extended_seeds={str(dim):source_manifest(str(args.problem2_inputs/f'benchmark_{dim}d'))['seed']
+                                    for dim in ((1,2) if 'extended' in args.studies else ())})
     protected=[ROOT/'src/dataset.py']+[ROOT.parent/'problem-1-zero-error/src/field_models.py',ROOT/'src/normalization.py',Path(__file__)]
     provenance=dict(settings=settings,source_sha256={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in protected})
     source_hashes={}
@@ -193,9 +236,9 @@ def generate_datasets(args,output):
     path.write_text(json.dumps(provenance,indent=2))
     tasks=[]
     for study in settings.get('studies', ['compact','extended']):
-        ks=[3] if args.dry_run else (settings['compact_k_values'] if study=='compact' else list(range(3,11)))
-        ms=[3] if args.dry_run else (list(range(2,11)) if study=='extended' else settings['compact_m_values'])
-        quota=1 if args.dry_run else (args.compact_replicates if study=='compact' else 10)
+        ks=[3] if args.dry_run else (settings['compact_k_values'] if study=='compact' else settings['extended_k_values'])
+        ms=[3] if args.dry_run else (settings['extended_m_values'] if study=='extended' else settings['compact_m_values'])
+        quota=1 if args.dry_run else (args.compact_replicates if study=='compact' else args.extended_replicates)
         for dim in [1,2]:
             for model in fields.FIELD_MODELS:
                 for K in ks:
