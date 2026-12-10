@@ -159,7 +159,7 @@ def plot_allocation_match(table):
         axis.set_yticks(range(0, 101, 20))
         axis.grid(alpha=0.22)
         axis.legend(frameon=False, fontsize=10)
-    axes[0].set_ylabel("Same total sensor count (%)")
+    axes[0].set_ylabel("Match rate (%)")
     figure.tight_layout()
     return figure
 
