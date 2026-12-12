@@ -1,12 +1,27 @@
-# Problem 1: perfect discrimination
+# Problem 1 | Perfect sequential discrimination
 
-See paper §§3.4–3.5 for sequential DP, Greedy and the joint sensor lower bound.
+Dynamic programming (DP) minimizes the number of sensors needed to distinguish all field pairs. Greedy provides an approximation.
 
-- `01_solution_method_analysis.ipynb`: DP/Greedy comparison.
-- `02_minimum_sensor_trends.ipynb`: sequential minimum sensor budgets.
-- `03_global_seq_comparison.ipynb`: sequential budgets versus the joint lower bound.
-- `final_figures.ipynb`: publication figures from saved full results.
+## Inputs
 
-Use the [root setup](../README.md). Generate missing inputs with `python problem-1-zero-error/scripts/generate_benchmarks.py all` from the repository root. Notebooks 01–03 run independently with `RUN_MODE="test"` or `"full"`; 02–03 reuse compatible DP results when `REUSE_SAVED_RESULTS=True`.
+Follow the [repository setup](../README.md#setup). Generate missing benchmarks from the repository root.
 
-Results: `results/{methods,nmin,global}/{test,full}/`. Final figures require all three full studies. The joint integer-program bound does not itself certify an achievable joint input state.
+```bash
+python problem-1-zero-error/scripts/generate_benchmarks.py all
+```
+
+## Notebooks
+
+Set `RUN_MODE` to `test` or `full`.
+
+- [01 Solution methods](01_solution_method_analysis.ipynb) evaluates DP and Greedy.
+- [02 Minimum sensor trends](02_minimum_sensor_trends.ipynb) summarizes optimal budgets.
+- [03 Global lower bound](03_global_seq_comparison.ipynb) compares sequential budgets with an integer-program lower bound. The bound alone does not establish achievability.
+- [04 Sensor savings](04_sensor_savings.ipynb) compares saved DP results with the best single location.
+- [Final figures](final_figures.ipynb) uses full results from 01 and 04.
+
+With `REUSE_SAVED_RESULTS=True`, notebooks 02 and 03 reuse compatible DP results and solve missing cases.
+
+## Outputs
+
+Study results are under `results/{methods,nmin,global,sensor_savings}/{test,full}/`. Publication figures and tables are under `results/final/`.

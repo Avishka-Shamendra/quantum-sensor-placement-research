@@ -1,12 +1,15 @@
-# Problem 2 dual: target-error sensor budgets
+# Problem 2 | Target-error sensor budgets
 
-See paper §4.5. VND + Beam and Greedy search for verified feasible budgets; the returned counts are not certified global minima.
+VND with beam search and Greedy find feasible budgets for a target discrimination error. Global minimality is not guaranteed.
 
-Use the [root setup](../../README.md) and open `01_extended_analysis.ipynb`. Existing Problem 2 extended inputs are required.
+## Inputs
 
-- `RUN_MODE`: `"full"` or `"compact"` (`"test"` is an alias).
-- `METHODS`: select VND + Beam, Greedy or both.
-- `RUN_ANALYSIS=False`: report from `SAVED_RESULTS`; `True` runs searches.
-- `RESUME=True`: retain matching completed searches; `MAX_SENSOR_BOUND` controls inclusion.
+Follow the [repository setup](../../README.md#setup) and prepare the [Problem 2 extended inputs](../README.md#inputs).
 
-Outputs: `results/{full,compact}/`; shared checkpoints: `results/cache/`. Retain `compatible_signatures.json` with the cache. Curves show medians with interquartile bands; paired summaries use completed evaluations for both methods.
+## Notebook
+
+Open [01 Extended analysis](01_extended_analysis.ipynb). Set `RUN_MODE` to `compact` or `full` and select `METHODS`. Set `RUN_ANALYSIS=True` to search or `False` to load `SAVED_RESULTS`. Use `RESUME=True` to reuse compatible checkpoints.
+
+## Outputs
+
+Results are under `results/{compact,full}/`. Shared checkpoints are under `results/cache/`. Retain `compatible_signatures.json` for checkpoint compatibility.

@@ -1,13 +1,16 @@
-# Sequential versus joint discrimination
+# Sequential vs. global discrimination
 
-Companion notebook for paper §6: sequential Heuristic (VND + Beam) versus joint Greedy with the local equal-Dicke-sector state and PGM.
+The comparison evaluates sequential and global methods on the same field instances, sensing locations and integer sensor budgets.
 
-Use the [root setup](../README.md) and open `01_sequential_vs_joint_analysis.ipynb`. Keep `comparison/` and the other problem directories: the notebook imports their implementations.
+## Inputs
 
-- `RUN_MODE`: `"full"` or `"compact"` (`"test"` is an alias).
-- `SEQUENTIAL_ALGORITHM` / `JOINT_ALGORITHM`: select the methods independently.
-- `RUN_ANALYSIS=False`: require saved checkpoints; `True` computes missing evaluations.
+Follow the [repository setup](../README.md#setup). Prepare the [Problem 3 extended inputs and full results](../problem-3-multi-location/README.md) for GA-SDP, SA-SDP and Random-SDP.
 
-Inputs: `data/`. Outputs: `results/{full,compact}/`; reports overwrite existing exports, while per-algorithm checkpoints remain reusable. Retain the caches.
+## Notebooks
 
-The figure uses matched target-fraction groups; the family table weights instances equally after averaging unique budgets. The final sensor-use table averages unique instance–budget pairs separately for 1D/2D, using saved sequential trees and joint uses equal to N.
+- [01 Sequential experiments](01_sequential_vs_global.ipynb) runs Heuristic, Greedy, Uniform and Random. Set `MODE` to `test` or `full` and enable `RUN_EXPERIMENTS`. Both modes reuse saved global results. With execution enabled, `RESUME=False` replaces the selected comparison mode.
+- [Final figures](final_figures.ipynb) compares saved Sequential Heuristic and GA-SDP results at matched allocated budgets. Sequential sensor uses include every decision path, weighted by its probability. A global measurement uses all allocated sensors once.
+
+## Outputs
+
+Sequential solutions, coverage reports, tables and figures are under `results/{test,full}/`.

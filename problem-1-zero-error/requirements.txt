@@ -1,5 +1,0 @@
-jupyterlab
-ipykernel
-matplotlib
-numpy
-scipy>=1.9
