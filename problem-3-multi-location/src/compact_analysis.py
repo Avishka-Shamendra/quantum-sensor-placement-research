@@ -71,6 +71,14 @@ def run_compact(method, mode='test', *, sdp, resume=True, run_name='default', se
         raise RuntimeError(f'Run is locked: {output}') from error
     try:
         info = output / 'run_info.json'
+        if not resume and study == 'compact' and method in ('ga_sdp', 'sa_sdp'):
+            if info.exists() and json.loads(info.read_text())['settings']['method'] != method:
+                raise ValueError(f'Output belongs to another method: {output}')
+            for directory in ('solutions', 'checkpoints'):
+                for path in (output / directory).glob('[12]d_*_n*.json'):
+                    path.unlink()
+            for name in ('results.csv', 'summary.csv', 'run_summary.json', 'run_info.json'):
+                (output / name).unlink(missing_ok=True)
         if info.exists():
             if not resume:
                 raise FileExistsError('Results exist; enable resume or choose a different output directory')
