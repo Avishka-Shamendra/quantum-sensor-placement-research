@@ -1,16 +1,26 @@
 # Sequential vs. global discrimination
 
-The comparison evaluates sequential and global methods on the same field instances, sensing locations and integer sensor budgets.
+Each comparison uses the global study's field instances and locations. Minimum-error comparisons also match each distinct integer sensor budget.
 
 ## Inputs
 
-Follow the [repository setup](../README.md#setup). Prepare the [Problem 2B extended inputs and full results](../problem-2b-min-error-global/README.md) for GA-SDP, SA-SDP and Random-SDP.
+Use the [Problem 2A](../problem-2a-perfect-global/) and [Problem 2B](../problem-2b-min-error-global/) inputs and saved full results. Test mode selects a subset of the same inputs.
 
 ## Notebooks
 
-- [01 Sequential experiments](01_sequential_vs_global.ipynb) runs Heuristic, Greedy, Uniform and Random. Set `MODE` to `test` or `full` and enable `RUN_EXPERIMENTS`. Both modes reuse saved global results. With execution enabled, `RESUME=False` replaces the selected comparison mode.
-- [Final figures](final_figures.ipynb) compares saved Sequential Heuristic and GA-SDP results at matched allocated budgets. Sequential sensor uses include every decision path, weighted by its probability. A global measurement uses all allocated sensors once.
+| Notebook | Sequential | Global |
+| --- | --- | --- |
+| [01 Perfect, small](01_perfect_small.ipynb) | Exact DP | Exhaustive-LP |
+| [02 Perfect, large](02_perfect_large.ipynb) | Exact DP | Proportional-LP |
+| [03 Minimum error, small](03_minimum_error_small.ipynb) | Exhaustive | Exhaustive-SDP |
+| [04 Minimum error, large](04_minimum_error_large.ipynb) | Heuristic | GA-SDP |
+
+Run each independently. Select `MODE` (`test` or `full`) and enable `RUN_EXPERIMENTS`. With `RESUME=True`, each completed sequential solution is reused. Setting it to `False` bypasses the selected mode's checkpoints. Matching external results remain eligible in either case.
 
 ## Outputs
 
-Sequential solutions, coverage reports, tables and figures are under `results/{test,full}/`.
+Each notebook writes `solutions/`, `results.csv` and `comparison.pdf` under `results/<notebook>/<mode>/`. Plots pool matched observations across dimensions. The CSV records failures and, for minimum error, expected sensor uses across all tree paths and the global cost of one use per sensor.
+
+Perfect comparisons plot sensor count against field count and location count. Minimum-error comparisons plot discrimination error and expected sensor uses against the allocated budget.
+
+Notebook 04 can reuse saved Heuristic trees in `results/full/solutions/` with their matching `results/full/run_info.json`. These files are independent of the original experiment notebook.

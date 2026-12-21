@@ -1,1 +1,1 @@
-"""Sequential versus global discrimination on the Problem 2B extended inputs."""
+"""Sequential and global discrimination on matched field instances."""

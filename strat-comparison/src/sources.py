@@ -28,6 +28,7 @@ def implementations():
         "input_data",
         "actual_error",
         "strategy",
+        "exhaustive_search",
         "baselines",
         "heuristic",
         "greedy",
